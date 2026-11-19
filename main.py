@@ -1,5 +1,5 @@
 # This is the main python file
-# The one that we will run, either in Streamlit Cloud or locally in the therminal
+# The one that we will run in Streamlit Cloud
 # You can change its name in the new repo
 
 # Import FISCO Sources, this is necessary when code is deployed in Stremalit Cloud, otherwise you could delete the file
