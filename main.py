@@ -6,75 +6,69 @@
 # from Code import bootstrap
 # from FISCO_Sources import auth as kit_auth
 # from FISCO_Sources import images as kit_images
-
+from Code import Kit_Functions as kit_functions
+from Code import TaxAnalysis as TAX_FUNCTIONS
 # %%
 # Import libraries for your code
 import streamlit as st
 from pathlib import Path
 import pandas as pd
-import msoffcrypto
-import io
 
 # YOUR CODE GOES DOWN HERE
 def load_data():
     """
     Function to load data from an Excel file
     """
+    # Initialize empty DataFrames
+    df_fx = pd.DataFrame()
+    df_funds = pd.DataFrame()
+    df_universe = pd.DataFrame()
+    df_clients = pd.DataFrame()
+    df_domicile = pd.DataFrame()
+    df_transactions = pd.DataFrame()
+    df_prices = pd.DataFrame()
+
     # Create columns
     col1, col2 = st.columns(2)
 
+    # --- First column to load data file ---
     with col1:
         # Subhead
         st.subheader("Load Data File")
         # File uploader widget
-        upload_data = st.file_uploader("Load Data File", type=["xlsx", "csv"], key="file_data", label_visibility="collapsed")
-        
-        if upload_data is not None:
-            # Decrypt Excel file in memory
-            office_file = msoffcrypto.OfficeFile(upload_data)
-
-            if office_file.is_encrypted():
-                password = st.text_input("Enter password to decrypt the file", type="password", key="file_password")
-
-                if password:
-                    office_file.load_key(password=password)
-
-                    try:
-                        decrypted_file = io.BytesIO()
-                        office_file.decrypt(decrypted_file)
-                        decrypted_file.seek(0)
-
-                        office_file = decrypted_file  # Use the decrypted file for reading
-
-                    except msoffcrypto.exceptions.InvalidKeyError:
-                        st.error("Invalid password. Please try again.")
-                        return
-
-                    office_file = decrypted_file  # Use the decrypted file for reading
-
-                else:
-                    st.warning("Please enter the password to decrypt the file.")
-                    return  # Exit the function if password is not provided
+        upload_data = st.file_uploader("Load Data File", type="xlsx", key="file_data", label_visibility="collapsed")
+        excel_file = kit_functions.decrypt_file(upload_data)
+                    
+        if excel_file is not None:
             
             # Read the uploaded file into a DataFrame
-            df_fx = pd.read_excel(office_file, sheet_name="FX", engine="openpyxl", 
+            df_fx = pd.read_excel(excel_file, sheet_name="FX", engine="openpyxl", 
                                 skiprows=1, index_col=0)
-            df_funds = pd.read_excel(office_file, sheet_name="FUND PRICES", engine="openpyxl",
+            
+            df_funds = pd.read_excel(excel_file, sheet_name="FUND PRICES", engine="openpyxl",
                                     skiprows=1, index_col=0)
-            df_universe = pd.read_excel(office_file, sheet_name="FUND UNIVERSE", engine="openpyxl")
-            df_clients = pd.read_excel(office_file, sheet_name="CLIENTS", engine="openpyxl")
-            df_domicile = pd.read_excel(office_file, sheet_name="DOMICILE", engine="openpyxl")
+            df_funds.ffill(inplace=True)
 
+            df_universe = pd.read_excel(excel_file, sheet_name="FUND UNIVERSE", engine="openpyxl")
+            
+            df_clients = pd.read_excel(excel_file, sheet_name="CLIENTS", engine="openpyxl")
+            df_clients = df_clients.drop_duplicates().reset_index(drop=True)
+            
+            df_domicile = pd.read_excel(excel_file, sheet_name="DOMICILE", engine="openpyxl")
+
+    # --- Second column to load transactions file ---
     with col2:
         st.subheader("Load Transactions File")
         upload_transactions = st.file_uploader("Load Transactions File", type=["xlsx", "csv"], key="file_transactions", label_visibility="collapsed")
-
-        if upload_transactions is not None:
+        transactions_file = kit_functions.decrypt_file(upload_transactions)
+        
+        if transactions_file is not None:
+            
             # Read csv or xlsx file into a DataFrame
             if upload_transactions.name.endswith('.csv'):
-                df_transactions = pd.read_csv(upload_transactions)
+                df_transactions = pd.read_csv(transactions_file)
             elif upload_transactions.name.endswith('.xlsx'):
-                df_transactions = pd.read_excel(upload_transactions, engine="openpyxl")
+                df_transactions = pd.read_excel(transactions_file, engine="openpyxl")
             else:
                 st.warning("Unsupported file format. Please upload a CSV or XLSX file.")
                 return
@@ -102,6 +96,13 @@ def load_data():
                 st.error(f"The following necessary columns are missing in the transactions file: {', '.join(missing_cols)}")
                 return
 
+            # Merge Fx with Fund Prices
+            df_prices = df_funds.merge(df_fx, how='left', left_index=True, right_index=True)
+            
+            # Query by ISIN
+            isins = df_universe["ISIN"].unique()
+            df_transactions = df_transactions[df_transactions["ISINSymbol"].isin(isins)]
+    # --- ----
     # Dictionary with dataframes
     dict_dataframes = {
         "df_fx": df_fx,
@@ -109,29 +110,21 @@ def load_data():
         "df_universe": df_universe,
         "df_clients": df_clients,
         "df_domicile": df_domicile,
-        "df_transactions": df_transactions
+        "df_transactions": df_transactions,
+        "df_prices": df_prices
     }
-
+    
     return dict_dataframes
-
-def cleaning_data(dict_dataframes):
-    """
-    Function to clean data
-    *dict_dataframes: Dictionary with all dataframes
-    """
-    # Clients data
-    df_clients = dict_dataframes["df_clients"]
-    df_clients = df_clients.drop_duplicates().reset_index(drop=True)
-
-    # Merge Fx with Fund
-    return
-
 
 def main_code_function():
     """
-    THIS IS THE MAIN FUNCTION TO RUN YOUR CODE
+    Main function to load data and run the tax analysis
     """
-    load_data()
+    dict_dataframes = load_data()
+    
+    TAX_FUNCTIONS.tax_analysis(dict_dataframes)
+
+
 
 # %%
 def main():
