@@ -120,11 +120,20 @@ def main_code_function():
     """
     Main function to load data and run the tax analysis
     """
+    # Get data
     dict_dataframes = load_data()
-    
-    TAX_FUNCTIONS.tax_analysis(dict_dataframes)
 
+    # Calculate tax analysis
+    df_results = TAX_FUNCTIONS.tax_analysis(dict_dataframes)
 
+    # Write excel
+    excel_file = TAX_FUNCTIONS.write_excel(df_results)
+
+    # Download button for excel file
+    st.download_button(label="Download Excel",
+                       data=excel_file,
+                       file_name="Tax Analysis.xlsx",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 # %%
 def main():
