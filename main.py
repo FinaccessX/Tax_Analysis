@@ -94,10 +94,11 @@ def load_data():
             # Print missing columns
             if missing_cols:
                 st.error(f"The following necessary columns are missing in the transactions file: {', '.join(missing_cols)}")
-                return
+                st.stop()
 
             # Merge Fx with Fund Prices
             df_prices = df_funds.merge(df_fx, how='left', left_index=True, right_index=True)
+            df_prices.ffill(inplace=True)
             
             # Query by ISIN
             isins = df_universe["ISIN"].unique()
@@ -120,21 +121,31 @@ def main_code_function():
     """
     Main function to load data and run the tax analysis
     """
+    # Add excel_file to session state
+    if "excel_file" not in st.session_state:
+        st.session_state["excel_file"] = None
+
     # Get data
     dict_dataframes = load_data()
+    loaded_files = all(not df.empty for df in dict_dataframes.values())
 
-    # Calculate tax analysis
-    df_results = TAX_FUNCTIONS.tax_analysis(dict_dataframes)
+    if loaded_files:
+        # Calculate tax analysis
+        if st.button("Run Tax Analysis"):
+            with st.spinner("Running Tax Analysis..."):
+                df_results = TAX_FUNCTIONS.tax_analysis(dict_dataframes)
 
-    # Write excel
-    excel_file = TAX_FUNCTIONS.write_excel(df_results)
-
+                # Generate excel file
+                st.session_state["excel_file"] = TAX_FUNCTIONS.write_excel(df_results)
+        
     # Download button for excel file
-    st.download_button(label="Download Excel",
-                       data=excel_file,
-                       file_name="Tax Analysis.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-
+    if st.session_state["excel_file"] is not None:
+        st.success("Tax Analysis completed successfully!")
+        st.download_button(label="Download Excel",
+                           data=st.session_state["excel_file"],
+                           file_name="Tax Analysis.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    
 # %%
 def main():
     """

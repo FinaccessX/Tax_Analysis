@@ -68,9 +68,9 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
     df_transactions.loc[mask_uk_usd, "Fx"] = (df_transactions.loc[mask_uk_usd, "Date"]
                                                 .map(df_prices["GBPUSD"])
                                                 )
-    # Mask USA data and add FX conversion
+    # Mask USA data and add Total Cost
     mask_usa = df_transactions["Domicilio"].isin(usa)
-    df_transactions.loc[mask_usa, "Fx"] = df_transactions.loc[mask_usa, "Net Amount Local"]
+    df_transactions.loc[mask_usa, "TotalCost"] = df_transactions.loc[mask_usa, "Net Amount Local"]
 
     # Calculate Total Cost on Local Currency
     df_transactions.loc[(mask_argentina | mask_uruguay), 
@@ -87,7 +87,7 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
     client_list.sort()
 
     res = []
-    transactions = ["Purchase", "Sale", "Transfer In", "Transfer Out"]
+    transactions = ["Purchase", "Sell", "Transfer In", "Transfer Out"]
     # Iterate clients and securities
     for client, security in client_list:
         df_client_security = (df_transactions[(df_transactions["Cliente"] == client) 
@@ -132,8 +132,9 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
                 if row.Transaction in ["Purchase", "Transfer In"]:
                     inventory.append({"Date": row.Date,
                                     "Quantity": round(row.Quantity,6), 
-                                    "Basis Cost": row.BaseCost})
-
+                                    "Basis Cost": row.BasisCost
+                                    })
+                    
                 # If it's a Sell reduce the inventory
                 elif row.Transaction in ["Sell", "Transfer Out"]:
                     quantity_to_sell = round(row.Quantity, 6)
@@ -178,20 +179,20 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
     # Add fund price in Argentina
     mask_argentina = df_res["Domicile"] == "Argentina"
     df_res.loc[mask_argentina, "Fund Price"] = (df_res.loc[mask_argentina, "Isin"]
-                                                        .apply(lambda x: df_prices[x].iloc[-1] * df_prices[x].iloc[-1]["USDARS"]))
+                                                        .apply(lambda x: df_prices[x].iloc[-1] * df_prices["USDARS"].iloc[-1]))
     # Add fund price in Uruguay
     mask_uruguay = df_res["Domicile"] == "Uruguay"
     df_res.loc[mask_uruguay, "Fund Price"] = (df_res.loc[mask_uruguay, "Isin"]
-                                                        .apply(lambda x: df_prices[x].iloc[-1] * df_prices[x].iloc[-1]["USDUYU"]))
+                                                        .apply(lambda x: df_prices[x].iloc[-1] * df_prices["USDUYU"].iloc[-1]))
     # Add fund price in Europe
     mask_europe = df_res["Domicile"].isin(europe)
     df_res.loc[mask_europe, "Fund Price"] = (df_res.loc[mask_europe, "Isin"]
-                                                        .apply(lambda x: df_prices[x].iloc[-1] / df_prices[x].iloc[-1]["EURUSD"]))
+                                                        .apply(lambda x: df_prices[x].iloc[-1] / df_prices["EURUSD"].iloc[-1]))
     
     # Add fund price in UK
     mask_uk = df_res["Domicile"] == "Reino Unido"
     df_res.loc[mask_uk, "Fund Price"] = (df_res.loc[mask_uk, "Isin"]
-                                                .apply(lambda x: df_prices[x].iloc[-1] / df_prices[x].iloc[-1]["GBPUSD"]))
+                                                .apply(lambda x: df_prices[x].iloc[-1] / df_prices["GBPUSD"].iloc[-1]))
     
     # Add fund price in USA
     mask_usa = df_res["Domicile"].isin(usa)
@@ -205,7 +206,7 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
 
     return df_res
 
-def format_excel(wb: xlsxwriter.Workbook, ws: xlsxwriter.Worksheet, df: pd.DataFrame, crncy:str):
+def format_excel(wb, ws, df:pd.DataFrame, crncy:str):
     """
     Function to format the excel file
     *wb: Worksheet to format
@@ -262,7 +263,7 @@ def format_excel(wb: xlsxwriter.Workbook, ws: xlsxwriter.Worksheet, df: pd.DataF
         ws.set_column(6, ncols - 1, 20, money_format)
 
 
-def create_excel(df: pd.DataFrame) -> io.BytesIO:
+def write_excel(df: pd.DataFrame) -> io.BytesIO:
     """
     Function to create an excel file with the tax analysis
     *df: DataFrame with the results
@@ -274,8 +275,8 @@ def create_excel(df: pd.DataFrame) -> io.BytesIO:
     currencies = {
         "Argentina": "ARS",
         "Uruguay": "UYU",
-        "Europe": "EUR",
-        "UK": "GBP",
+        "Europa": "EUR",
+        "Reino Unido": "GBP",
         "USA": "USD"
     }
 
@@ -287,13 +288,12 @@ def create_excel(df: pd.DataFrame) -> io.BytesIO:
         sheet_names = sorted(currencies.keys())
 
         for sheet_name in sheet_names:
+            df_region = df.loc[df["Domicile"] == sheet_name].copy()
 
             if df_region.empty:
                 continue
             
-            else:
-                df_region = df.loc[df["Domicile"] == sheet_name].copy()
-                currency = currencies[sheet_name]
+            currency = currencies[sheet_name]
 
             # Reset index for the region DataFrame
             df_region = df_region.reset_index(drop=True)
