@@ -7,13 +7,31 @@ import streamlit as st
 import io
 import xlsxwriter
 
+# Define dictionary with countries and currency symbols
+dict_regions = {"Argentina": {"countries": ["Argentina"],
+                              "currency": "ARS"
+                              },
+                "Europe": {"countries": ["Canadá", "España", "Escocia", "Luxemburgo", "Suiza"],
+                           "currency": "EUR"
+                           },
+                "UK": {"countries": ["Reino Unido"],
+                       "currency": "GBP"
+                       },
+                "Uruguay": {"countries": ["Uruguay"],
+                            "currency": "UYU"
+                            },
+                "USA": {"countries": ["USA"],
+                        "currency": "USD"
+                        }
+                }
+
 def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
     """
     Function to estimate the tax impact and create a tax analysis in excel
     *dict_dataframes: Dictionary with all dataframes
     """
     # Get Prices DataFrame
-    df_prices = dict_dataframes["df_prices"]
+    df_prices = dict_dataframes["df_fx"]
 
     # Add column Cliente to df_transactions
     df_transactions = dict_dataframes["df_transactions"]
@@ -27,11 +45,11 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
 
     # --- FX CONVERSION ---
     # Lists with countries
-    europe = ["Canadá", "España", "Escocia", "Luxemburgo", "Suiza"]
-    argentina = ["Argentina"]
-    uruguay = ["Uruguay"]
-    usa = ["USA"]
-    reino_unido = ["Reino Unido"]
+    europe = dict_regions["Europe"]["countries"]
+    argentina = dict_regions["Argentina"]["countries"]
+    uruguay = dict_regions["Uruguay"]["countries"]
+    usa = dict_regions["USA"]["countries"]
+    reino_unido = dict_regions["UK"]["countries"]
 
     all_countries = europe + argentina + uruguay + usa + reino_unido
 
@@ -81,17 +99,20 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
     # Calculate Basis Cost
     df_transactions["BasisCost"] = df_transactions["TotalCost"] / df_transactions["Quantity"]
 
+    st.dataframe(df_prices)
+    st.dataframe(df_transactions)
+
     # --- CALCULATE BASIS COST BASED ON FIFO ---
     # Create a list with tuples client-security pairwise
-    client_list = list(set(zip(df_transactions["Cliente"], df_transactions["ISINSymbol"])))
+    client_list = list(set(zip(df_transactions["Cliente"], df_transactions["ISINSymbol"], df_transactions["Security Name"])))
     client_list.sort()
 
     res = []
     transactions = ["Purchase", "Sell", "Transfer In", "Transfer Out"]
     # Iterate clients and securities
-    for client, security in client_list:
+    for client, isin_security, security_name in client_list:
         df_client_security = (df_transactions[(df_transactions["Cliente"] == client) 
-                                              & (df_transactions["ISINSymbol"] == security) 
+                                              & (df_transactions["ISINSymbol"] == isin_security) 
                                               & (df_transactions["Transaction"].isin(transactions))]
                                               [["ISINSymbol", "Transaction", "Date", "Quantity", "BasisCost", "Domicilio"]].copy()
                                               )
@@ -165,7 +186,7 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
                 res.append(pd.DataFrame({"Client": client,
                                          "Domicile": df_client_security["Domicilio"].iloc[0],
                                          "Isin": df_client_security["ISINSymbol"].iloc[0],
-                                         "Security": security,
+                                         "Security": security_name,
                                          "Quantity": quantity,
                                          "Basis Cost": cost_basis,
                                          "Total Cost": total_cost                                         
@@ -176,28 +197,30 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
     df_res = pd.concat(res).reset_index(drop=True)
 
     # --- ADD FUND PRICES ---
-    # Add fund price in Argentina
-    mask_argentina = df_res["Domicile"] == "Argentina"
-    df_res.loc[mask_argentina, "Fund Price"] = (df_res.loc[mask_argentina, "Isin"]
-                                                        .apply(lambda x: df_prices[x].iloc[-1] * df_prices["USDARS"].iloc[-1]))
-    # Add fund price in Uruguay
-    mask_uruguay = df_res["Domicile"] == "Uruguay"
-    df_res.loc[mask_uruguay, "Fund Price"] = (df_res.loc[mask_uruguay, "Isin"]
-                                                        .apply(lambda x: df_prices[x].iloc[-1] * df_prices["USDUYU"].iloc[-1]))
-    # Add fund price in Europe
-    mask_europe = df_res["Domicile"].isin(europe)
-    df_res.loc[mask_europe, "Fund Price"] = (df_res.loc[mask_europe, "Isin"]
-                                                        .apply(lambda x: df_prices[x].iloc[-1] / df_prices["EURUSD"].iloc[-1]))
-    
-    # Add fund price in UK
-    mask_uk = df_res["Domicile"] == "Reino Unido"
-    df_res.loc[mask_uk, "Fund Price"] = (df_res.loc[mask_uk, "Isin"]
-                                                .apply(lambda x: df_prices[x].iloc[-1] / df_prices["GBPUSD"].iloc[-1]))
-    
-    # Add fund price in USA
-    mask_usa = df_res["Domicile"].isin(usa)
-    df_res.loc[mask_usa, "Fund Price"] = (df_res.loc[mask_usa, "Isin"]
-                                                .apply(lambda x: df_prices[x].iloc[-1]))
+
+    # Get latest prices
+    df_prices = dict_dataframes["df_prices"]
+    latest_prices = df_prices.iloc[-1]
+
+    # Map fund prices to all ISINs
+    df_res["Fund Price"] = df_res["Isin"].map(latest_prices)
+
+    # Apply currency conversions
+    fx_factors = {
+        "Argentina": latest_prices["USDARS"],
+        "Europe": 1 / latest_prices["EURUSD"],
+        "UK": 1 / latest_prices["GBPUSD"],
+        "Uruguay": latest_prices["USDUYU"],
+        "USA": 1
+    }
+
+    # Iter each region and apply the FX factor to the Fund Price
+    for region, factor in fx_factors.items():
+        # Mask region
+        mask = df_res["Domicile"].isin(dict_regions[region]["countries"])
+        # Check the regions exist
+        if mask.any():
+            df_res.loc[mask, "Fund Price"] *= factor
 
     # --- CALCULATE P&L ---
     # Market Value and Unrealized P&L
@@ -206,6 +229,7 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
 
     return df_res
 
+# %%
 def format_excel(wb, ws, df:pd.DataFrame, crncy:str):
     """
     Function to format the excel file
@@ -262,60 +286,47 @@ def format_excel(wb, ws, df:pd.DataFrame, crncy:str):
     if ncols > 6:
         ws.set_column(6, ncols - 1, 20, money_format)
 
-
+# %%
 def write_excel(df: pd.DataFrame) -> io.BytesIO:
     """
     Function to create an excel file with the tax analysis
     *df: DataFrame with the results
     """
+    if df.empty:
+        st.error("No data available to generate the Excel file.")
+        st.stop()
 
     output = io.BytesIO()
 
-    # Country and currency mapping
-    currencies = {
-        "Argentina": "ARS",
-        "Uruguay": "UYU",
-        "Europa": "EUR",
-        "Reino Unido": "GBP",
-        "USA": "USD"
-    }
-
     with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-
+        # Create excel workbook
         workbook = writer.book
 
         # Create worksheets in alphabetical order
-        sheet_names = sorted(currencies.keys())
+        for region, info_region in sorted(dict_regions.items()):
 
-        for sheet_name in sheet_names:
-            df_region = df.loc[df["Domicile"] == sheet_name].copy()
+            # Query the DataFrame for the current region
+            df_region = df.loc[
+                df["Domicile"].isin(info_region["countries"])
+            ].reset_index(drop=True)
 
             if df_region.empty:
                 continue
-            
-            currency = currencies[sheet_name]
 
-            # Reset index for the region DataFrame
-            df_region = df_region.reset_index(drop=True)
-
-            # Write DataFrame to Excel
+            # Write excel
             df_region.to_excel(
                 writer,
-                sheet_name=sheet_name,
+                sheet_name=region,
                 index=False
             )
 
-            # Apply formatting
+            # Format excel
             format_excel(
                 workbook,
-                writer.sheets[sheet_name],
+                writer.sheets[region],
                 df_region,
-                currency
+                info_region["currency"]
             )
-
-        # Handle empty DataFrame
-        if not writer.sheets:
-            workbook.add_worksheet("Instructions")
 
     output.seek(0)
     

@@ -43,10 +43,10 @@ def load_data():
             
             # Read the uploaded file into a DataFrame
             df_fx = pd.read_excel(excel_file, sheet_name="FX", engine="openpyxl", 
-                                skiprows=1, index_col=0)
+                                skiprows=2, index_col=0)
             
             df_funds = pd.read_excel(excel_file, sheet_name="FUND PRICES", engine="openpyxl",
-                                    skiprows=1, index_col=0)
+                                    skiprows=2, index_col=0)
             df_funds.ffill(inplace=True)
 
             df_universe = pd.read_excel(excel_file, sheet_name="FUND UNIVERSE", engine="openpyxl")
@@ -60,7 +60,14 @@ def load_data():
     with col2:
         st.subheader("Load Transactions File")
         upload_transactions = st.file_uploader("Load Transactions File", type=["xlsx", "csv"], key="file_transactions", label_visibility="collapsed")
-        transactions_file = kit_functions.decrypt_file(upload_transactions)
+
+        # Decrypt if the uploaded file is not a CSV
+        transactions_file = None
+        if upload_transactions is not None:
+            if upload_transactions.name.endswith('.csv'):
+                transactions_file = upload_transactions
+            else:
+                transactions_file = kit_functions.decrypt_file(upload_transactions)
         
         if transactions_file is not None:
             
@@ -96,13 +103,15 @@ def load_data():
                 st.error(f"The following necessary columns are missing in the transactions file: {', '.join(missing_cols)}")
                 st.stop()
 
-            # Merge Fx with Fund Prices
-            df_prices = df_funds.merge(df_fx, how='left', left_index=True, right_index=True)
-            df_prices.ffill(inplace=True)
+            # Check if both files have been loaded
+            if (excel_file is not None) and (transactions_file is not None):
+                # Merge Fx with Fund Prices
+                df_prices = df_funds.merge(df_fx, how='left', left_index=True, right_index=True)
+                df_prices.ffill(inplace=True)
             
-            # Query by ISIN
-            isins = df_universe["ISIN"].unique()
-            df_transactions = df_transactions[df_transactions["ISINSymbol"].isin(isins)]
+                # Query by ISIN
+                isins = df_universe["ISIN"].unique()
+                df_transactions = df_transactions[df_transactions["ISINSymbol"].isin(isins)]
     # --- ----
     # Dictionary with dataframes
     dict_dataframes = {
@@ -137,10 +146,11 @@ def main_code_function():
 
                 # Generate excel file
                 st.session_state["excel_file"] = TAX_FUNCTIONS.write_excel(df_results)
+
+                st.success("Tax Analysis completed successfully!")
         
     # Download button for excel file
     if st.session_state["excel_file"] is not None:
-        st.success("Tax Analysis completed successfully!")
         st.download_button(label="Download Excel",
                            data=st.session_state["excel_file"],
                            file_name="Tax Analysis.xlsx",
