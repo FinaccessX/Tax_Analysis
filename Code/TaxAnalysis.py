@@ -99,9 +99,6 @@ def tax_analysis(dict_dataframes:dict) -> pd.DataFrame:
     # Calculate Basis Cost
     df_transactions["BasisCost"] = df_transactions["TotalCost"] / df_transactions["Quantity"]
 
-    st.dataframe(df_prices)
-    st.dataframe(df_transactions)
-
     # --- CALCULATE BASIS COST BASED ON FIFO ---
     # Create a list with tuples client-security pairwise
     client_list = list(set(zip(df_transactions["Cliente"], df_transactions["ISINSymbol"], df_transactions["Security Name"])))

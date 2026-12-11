@@ -3,9 +3,9 @@
 # You can change its name in the new repo
 
 # Import FISCO Sources, this is necessary when code is deployed in Stremalit Cloud, otherwise you could delete the file
-# from Code import bootstrap
-# from FISCO_Sources import auth as kit_auth
-# from FISCO_Sources import images as kit_images
+from Code import bootstrap
+from FISCO_Sources import auth as kit_auth
+from FISCO_Sources import images as kit_images
 from Code import Kit_Functions as kit_functions
 from Code import TaxAnalysis as TAX_FUNCTIONS
 # %%
@@ -15,6 +15,12 @@ from pathlib import Path
 import pandas as pd
 
 # YOUR CODE GOES DOWN HERE
+def reset_excel():
+    """
+    Clear the previously generated Excel report.
+    """
+    st.session_state["excel_file"] = None
+
 def load_data():
     """
     Function to load data from an Excel file
@@ -36,7 +42,8 @@ def load_data():
         # Subhead
         st.subheader("Load Data File")
         # File uploader widget
-        upload_data = st.file_uploader("Load Data File", type="xlsx", key="file_data", label_visibility="collapsed")
+        upload_data = st.file_uploader("Load Data File", type="xlsx", key="file_data", 
+                                       label_visibility="collapsed", on_change=reset_excel)
         excel_file = kit_functions.decrypt_file(upload_data)
                     
         if excel_file is not None:
@@ -59,7 +66,8 @@ def load_data():
     # --- Second column to load transactions file ---
     with col2:
         st.subheader("Load Transactions File")
-        upload_transactions = st.file_uploader("Load Transactions File", type=["xlsx", "csv"], key="file_transactions", label_visibility="collapsed")
+        upload_transactions = st.file_uploader("Load Transactions File", type=["xlsx", "csv"], key="file_transactions", 
+                                               label_visibility="collapsed", on_change=reset_excel)
 
         # Decrypt if the uploaded file is not a CSV
         transactions_file = None
@@ -125,22 +133,23 @@ def load_data():
     }
     
     return dict_dataframes
-
-def main_code_function():
+    
+def run_tax_analysis():
     """
-    Main function to load data and run the tax analysis
+    Function to load data and run the tax analysis
     """
-    # Add excel_file to session state
-    if "excel_file" not in st.session_state:
-        st.session_state["excel_file"] = None
 
     # Get data
     dict_dataframes = load_data()
     loaded_files = all(not df.empty for df in dict_dataframes.values())
 
     if loaded_files:
+        
         # Calculate tax analysis
         if st.button("Run Tax Analysis"):
+            # Reset excel_file in session state each time the analysis is run
+            reset_excel()
+            
             with st.spinner("Running Tax Analysis..."):
                 df_results = TAX_FUNCTIONS.tax_analysis(dict_dataframes)
 
@@ -151,10 +160,54 @@ def main_code_function():
         
     # Download button for excel file
     if st.session_state["excel_file"] is not None:
-        st.download_button(label="Download Excel",
-                           data=st.session_state["excel_file"],
-                           file_name="Tax Analysis.xlsx",
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+         # Check if all files have been uploaded
+        if all((st.session_state["file_data"] is not None, st.session_state["file_transactions"] is not None)):
+            st.download_button(label="Download Excel",
+                               data=st.session_state["excel_file"],
+                               file_name="Tax Analysis.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               on_click="ignore")
+    
+def main_code_function():
+    """
+    Main function for app
+    """
+    st.title(":red[Tax Analysis]", text_alignment="center")
+            
+    # Menu in sidebar
+    menu_options = ["Home", "Tax Analysis"]
+    with st.sidebar:
+        st.title("Menu")
+        selected_option = st.radio("Select an option", menu_options, on_change=reset_excel)
+
+    # Show selected option
+    if selected_option == "Home":
+        st.header(":yellow-background[Instructions]", text_alignment="center")
+
+        # Write instructions for the user
+        st.subheader("DATA FILE")
+        st.write("- Update DATA excel file with latest data from Bloomberg (Fx and Fund Prices sheets)")
+        st.write("- In FUND UNIVERSE sheet add new funds information if necessary")
+        st.write("- In CLIENTS sheet add new clients information if necessary. **Client name must match the one in Domicile sheet**")
+        st.write("- In DOMICILE sheet add new domicile information if necessary. **Client name must match the one in Clients sheet.** "
+                 "Domicilio should be one of the following: :blue-badge[Argentina, Canadá, España, Escocia, Luxemburgo, Suiza, Reino Unido, Uruguay, USA, México]"
+                 )
+        
+        st.divider()
+
+        st.subheader("TAX ANALYSIS TOOL")
+        st.write("1. Go to the :blue-badge[Tax Analysis] section in the menu.")
+        st.write("2. Load the data file and transactions file.")
+        st.write("3. Click the :blue-badge[Run Tax Analysis] button to perform the analysis.")
+        st.write("4. Once the analysis is complete, download the results as an Excel file.")
+        
+    else:
+        # Initialize session state variables
+        if "excel_file" not in st.session_state:
+            st.session_state["excel_file"] = None
+
+        # Run tax analysis
+        run_tax_analysis()
     
 # %%
 def main():
@@ -168,16 +221,16 @@ def main():
 
     # Title to set in window tab
     title_page = "Tax Analysis"
-    # kit_images.imagen_f(title_page)
+    kit_images.imagen_f(title_page)
 
     main_code_function()
     # Function to gives access through password in Streamlit Cloud 
-    # kit_auth.gestionar_sesion_segura(
-    #     contenido_principal_func = main_code_function,  # Esta debe ser tu función principal del proyecto
-    #     password_secreta = st.secrets["PSW_STREAMLIT"],
-    #     idioma = "EN",
-    #     timeout_segundos = 3600 #1 hora
-    # )
+    kit_auth.gestionar_sesion_segura(
+        contenido_principal_func = main_code_function,  # Esta debe ser tu función principal del proyecto
+        password_secreta = st.secrets["PSW_STREAMLIT"],
+        idioma = "EN",
+        timeout_segundos = 3600 #1 hora
+    )
         
 if __name__ == "__main__":
     main()
