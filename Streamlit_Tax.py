@@ -223,7 +223,6 @@ def main():
     title_page = "Tax Analysis"
     kit_images.imagen_f(title_page)
 
-    main_code_function()
     # Function to gives access through password in Streamlit Cloud 
     kit_auth.gestionar_sesion_segura(
         contenido_principal_func = main_code_function,  # Esta debe ser tu función principal del proyecto
