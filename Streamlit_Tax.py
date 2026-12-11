@@ -172,6 +172,8 @@ def main_code_function():
     """
     Main function for app
     """
+    # Advisors image
+    kit_images.imagen_home("Advisors")
     st.title(":red[Tax Analysis]", text_alignment="center")
             
     # Menu in sidebar
@@ -228,7 +230,7 @@ def main():
         contenido_principal_func = main_code_function,  # Esta debe ser tu función principal del proyecto
         password_secreta = st.secrets["PSW_STREAMLIT"],
         idioma = "EN",
-        timeout_segundos = 3600 #1 hora
+        timeout_segundos = 600 # 10 minutos
     )
         
 if __name__ == "__main__":
